@@ -232,6 +232,8 @@ github.com/microsoft/kiota-abstractions-go v1.11.4 h1:zYWRDtOrOYwp56UIkMR5B6703w
 github.com/microsoft/kiota-abstractions-go v1.11.4/go.mod h1:/F3nXKnU9udY8ZQ1A8FFgr5OoBXlruUGZ3jgrBCQ0tc=
 github.com/microsoft/kiota-abstractions-go v1.12.2 h1:S/hzFcyUn+UKFG9yuy3/q3emVkoEhlfqgf2yXj6Gzps=
 github.com/microsoft/kiota-abstractions-go v1.12.2/go.mod h1:bKor5TRJSK9odtjA8/YjV/7mmwqHz/0UBnwZME9Gt04=
+github.com/microsoft/kiota-abstractions-go v1.12.3 h1:MBO9EWYacdaxv56LusKRApTOMfdquervvErRq4OPkAE=
+github.com/microsoft/kiota-abstractions-go v1.12.3/go.mod h1:bKor5TRJSK9odtjA8/YjV/7mmwqHz/0UBnwZME9Gt04=
 github.com/microsoft/kiota-authentication-azure-go v1.3.1 h1:AGta92S6IL1E6ZMDb8YYB7NVNTIFUakbtLKUdY5RTuw=
 github.com/microsoft/kiota-authentication-azure-go v1.3.1/go.mod h1:26zylt2/KfKwEWZSnwHaMxaArpbyN/CuzkbotdYXF0g=
 github.com/microsoft/kiota-http-go v1.5.8 h1:I8AidQw7SzuL3NbKOzKNNntlnfodHFuvg4inrP2PBow=
