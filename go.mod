@@ -16,7 +16,7 @@ require (
 	github.com/microsoft/kiota-abstractions-go v1.12.3
 	github.com/microsoft/kiota-authentication-azure-go v1.3.1
 	github.com/microsoft/kiota-http-go v1.7.1
-	github.com/microsoftgraph/msgraph-sdk-go v1.107.0
+	github.com/microsoftgraph/msgraph-sdk-go v1.108.0
 	github.com/microsoftgraph/msgraph-sdk-go-core v1.4.1
 	github.com/okta/okta-sdk-golang/v7 v7.0.0
 	github.com/onsi/ginkgo/v2 v2.34.0
