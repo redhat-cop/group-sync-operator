@@ -228,6 +228,8 @@ github.com/mfridman/tparse v0.20.0 h1:HSvbNh4OTDOlz90Zn+JVaftb+f2/Mcg9XT1FoK28C2
 github.com/mfridman/tparse v0.20.0/go.mod h1:OTYAs2BlIOtfsOHf8V3F7R/jRZwj2GgkezGBJXc7up0=
 github.com/microsoft/kiota-abstractions-go v1.12.3 h1:MBO9EWYacdaxv56LusKRApTOMfdquervvErRq4OPkAE=
 github.com/microsoft/kiota-abstractions-go v1.12.3/go.mod h1:bKor5TRJSK9odtjA8/YjV/7mmwqHz/0UBnwZME9Gt04=
+github.com/microsoft/kiota-abstractions-go v1.12.4 h1:j+/HIvt3vYOv3ZMaOyCW/QFgGz9Wgyl+hcRCkBTNyNU=
+github.com/microsoft/kiota-abstractions-go v1.12.4/go.mod h1:bKor5TRJSK9odtjA8/YjV/7mmwqHz/0UBnwZME9Gt04=
 github.com/microsoft/kiota-authentication-azure-go v1.3.1 h1:AGta92S6IL1E6ZMDb8YYB7NVNTIFUakbtLKUdY5RTuw=
 github.com/microsoft/kiota-authentication-azure-go v1.3.1/go.mod h1:26zylt2/KfKwEWZSnwHaMxaArpbyN/CuzkbotdYXF0g=
 github.com/microsoft/kiota-http-go v1.7.1 h1:X2WHehF7FPemkp/3aXF0PqwvKDtLtQg9TW0ZzSdx+jQ=
