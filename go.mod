@@ -3,7 +3,7 @@ module github.com/redhat-cop/group-sync-operator
 go 1.27.0
 
 require (
-	cel.dev/cel-go v0.33.4
+	cel.dev/cel-go v0.33.5
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.1
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Nerzal/gocloak/v15 v15.1.0
