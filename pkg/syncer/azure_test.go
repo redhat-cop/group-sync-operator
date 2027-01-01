@@ -436,3 +436,111 @@ func TestResolveGroupName(t *testing.T) {
 		})
 	}
 }
+
+// newGroupWithID creates an Azure group with the given display name and ID
+func newGroupWithID(displayName string, id string) graph.Group {
+	group := graph.NewGroup()
+	group.SetDisplayName(strPtr(displayName))
+	group.SetId(strPtr(id))
+	return *group
+}
+
+// TestDedupeGroups tests the removal of duplicate groups by ID
+func TestDedupeGroups(t *testing.T) {
+	tests := []struct {
+		name          string
+		groups        []graph.Group
+		expectedCount int
+		expectedIDs   []string
+	}{
+		{
+			name:          "empty collection",
+			groups:        []graph.Group{},
+			expectedCount: 0,
+			expectedIDs:   []string{},
+		},
+		{
+			name: "no duplicates",
+			groups: []graph.Group{
+				newGroupWithID("group-a", "id-a"),
+				newGroupWithID("group-b", "id-b"),
+			},
+			expectedCount: 2,
+			expectedIDs:   []string{"id-a", "id-b"},
+		},
+		{
+			name: "duplicates removed keeping first occurrence",
+			groups: []graph.Group{
+				newGroupWithID("group-a", "id-a"),
+				newGroupWithID("group-b", "id-b"),
+				newGroupWithID("group-a", "id-a"),
+			},
+			expectedCount: 2,
+			expectedIDs:   []string{"id-a", "id-b"},
+		},
+		{
+			name: "groups reachable through multiple nesting paths deduplicated",
+			groups: []graph.Group{
+				newGroupWithID("group-a", "id-a"),
+				newGroupWithID("group-b", "id-b"),
+				newGroupWithID("group-c", "id-c"),
+				newGroupWithID("group-b", "id-b"),
+				newGroupWithID("group-c", "id-c"),
+			},
+			expectedCount: 3,
+			expectedIDs:   []string{"id-a", "id-b", "id-c"},
+		},
+		{
+			name: "group without ID skipped",
+			groups: []graph.Group{
+				newGroupWithID("group-a", "id-a"),
+				*graph.NewGroup(),
+			},
+			expectedCount: 1,
+			expectedIDs:   []string{"id-a"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			deduped := dedupeGroups(tt.groups)
+
+			if len(deduped) != tt.expectedCount {
+				t.Errorf("dedupeGroups() length = %d, want %d", len(deduped), tt.expectedCount)
+			}
+
+			for i, expectedID := range tt.expectedIDs {
+				if i >= len(deduped) {
+					break
+				}
+				actualID := deduped[i].GetId()
+				if actualID == nil || *actualID != expectedID {
+					t.Errorf("dedupeGroups()[%d] id = %v, want %v", i, actualID, expectedID)
+				}
+			}
+		})
+	}
+}
+
+// TestInitHeadersIndependent verifies that each syncer builds its own request
+// headers so that multiple providers never accumulate duplicate header entries
+func TestInitHeadersIndependent(t *testing.T) {
+	first := &AzureSyncer{}
+	second := &AzureSyncer{}
+
+	first.Init()
+	second.Init()
+
+	for _, syncer := range []*AzureSyncer{first, second} {
+		consistencyLevels := syncer.RequestHeaders.Get("ConsistencyLevel")
+
+		if len(consistencyLevels) != 1 {
+			t.Errorf("expected exactly 1 ConsistencyLevel header, got %d", len(consistencyLevels))
+			continue
+		}
+
+		if consistencyLevels[0] != "eventual" {
+			t.Errorf("ConsistencyLevel header = %q, want %q", consistencyLevels[0], "eventual")
+		}
+	}
+}

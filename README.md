@@ -76,7 +76,7 @@ Groups contained within Azure Active Directory can be synchronized into OpenShif
 | Name | Description | Defaults | Required |
 | ----- | ---------- | -------- | ----- |
 | `authorityHost` | Azure Active Directory Endpoint | `https://login.microsoftonline.com` | No |
-| `baseGroups` | List of groups to start searching from instead of listing all groups in the directory | | No |
+| `baseGroups` | List of groups to start searching from instead of listing all groups in the directory. Groups nested under each base group at any depth are also synchronized | | No |
 | `credentialsSecret` | Name of the secret containing authentication details (See below) | | Yes |
 | `filter` | Graph API filter | | No |
 | `clientFilter` | CEL expression for client-side filtering of groups (See below) | | No |
