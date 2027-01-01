@@ -19,6 +19,7 @@ import (
 	redhatcopv1alpha1 "github.com/redhat-cop/group-sync-operator/api/v1alpha1"
 	"github.com/redhat-cop/group-sync-operator/pkg/constants"
 	"github.com/redhat-cop/operator-utils/pkg/util"
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	corev1 "k8s.io/api/core/v1"
@@ -44,7 +45,6 @@ var (
 	azureLogger   = logf.Log.WithName("syncer_azure")
 	caser         = cases.Title(language.Und, cases.NoLower)
 	azurePageSize = int32(999)
-	headers       = abstractions.NewRequestHeaders()
 )
 
 const (
@@ -61,6 +61,10 @@ const (
 	GraphID                = "id"
 	GraphDisplayName       = "displayName"
 	GraphUserNameAttribute = "userPrincipalName"
+
+	// azureMemberFetchConcurrency bounds the number of concurrent Graph API
+	// calls made when fetching group members, to stay within API throttling limits
+	azureMemberFetchConcurrency = 8
 )
 
 type AzureSyncer struct {
@@ -70,20 +74,18 @@ type AzureSyncer struct {
 	Client            *msgraphsdk.GraphServiceClient
 	ReconcilerBase    util.ReconcilerBase
 	CredentialsSecret *corev1.Secret
-	CachedGroups      map[string]*graph.Group
-	CachedGroupUsers  map[string][]*graph.User
 	Context           context.Context
 	Adapter           *msgraphsdk.GraphRequestAdapter
 	CaCertificate     []byte
+	RequestHeaders    *abstractions.RequestHeaders
 	compiledFilter    cel.Program
 }
 
 func (a *AzureSyncer) Init() bool {
 
-	a.CachedGroups = make(map[string]*graph.Group)
-	a.CachedGroupUsers = make(map[string][]*graph.User)
 	a.Context = context.Background()
-	headers.Add("ConsistencyLevel", "eventual")
+	a.RequestHeaders = abstractions.NewRequestHeaders()
+	a.RequestHeaders.Add("ConsistencyLevel", "eventual")
 
 	return false
 }
@@ -311,20 +313,24 @@ func (a *AzureSyncer) Sync() ([]userv1.Group, error) {
 			// Add Base Group
 			aadGroups = append(aadGroups, baseGroupResult[0])
 
-			var baseGroupMembersRequestConfiguration *msgroups.ItemMembersGraphGroupRequestBuilderGetRequestConfiguration
-
-			if a.Provider.Filter != "" {
-				requestParameters := &msgroups.ItemMembersGraphGroupRequestBuilderGetQueryParameters{
-					Filter: &a.Provider.Filter,
-					Top:    &azurePageSize,
-				}
-				baseGroupMembersRequestConfiguration = &msgroups.ItemMembersGraphGroupRequestBuilderGetRequestConfiguration{
-					QueryParameters: requestParameters,
-				}
-
+			// TransitiveMembers returns groups nested under the base group at any
+			// depth, not just direct members. Count and ConsistencyLevel (set in
+			// the request headers) are required for advanced queries on this endpoint.
+			requestParameters := &msgroups.ItemTransitiveMembersGraphGroupRequestBuilderGetQueryParameters{
+				Top:   &azurePageSize,
+				Count: &truthy,
 			}
 
-			baseGroupMembersRequest, err := a.Client.Groups().ByGroupId(*baseGroupResult[0].GetId()).Members().GraphGroup().Get(a.Context, baseGroupMembersRequestConfiguration)
+			if a.Provider.Filter != "" {
+				requestParameters.Filter = &a.Provider.Filter
+			}
+
+			baseGroupMembersRequestConfiguration := &msgroups.ItemTransitiveMembersGraphGroupRequestBuilderGetRequestConfiguration{
+				QueryParameters: requestParameters,
+				Headers:         a.RequestHeaders,
+			}
+
+			baseGroupMembersRequest, err := a.Client.Groups().ByGroupId(*baseGroupResult[0].GetId()).TransitiveMembers().GraphGroup().Get(a.Context, baseGroupMembersRequestConfiguration)
 
 			if err != nil {
 				azureLogger.Error(err, "Failed to get base group members", "Provider", a.Name, "Base Group", baseGroup)
@@ -392,7 +398,17 @@ func (a *AzureSyncer) Sync() ([]userv1.Group, error) {
 		return nil, err
 	}
 
-	for _, group := range aadGroups {
+	type pendingGroup struct {
+		ocpGroup userv1.Group
+		groupID  *string
+	}
+
+	// Pass 1: dedupe, filter, resolve names and build the OpenShift Group
+	// skeletons. A group can appear more than once when it is reachable from
+	// several base groups or through multiple nesting paths.
+	pendingGroups := []pendingGroup{}
+
+	for _, group := range dedupeGroups(aadGroups) {
 
 		groupName := group.GetDisplayName()
 
@@ -438,23 +454,62 @@ func (a *AzureSyncer) Sync() ([]userv1.Group, error) {
 			ocpGroup.GetAnnotations()[constants.SyncSourceName] = *groupName
 		}
 
-		groupMembers, err := a.listGroupMembers(group.DirectoryObject.GetId())
+		pendingGroups = append(pendingGroups, pendingGroup{
+			ocpGroup: ocpGroup,
+			groupID:  group.DirectoryObject.GetId(),
+		})
 
-		if err != nil {
-			azureLogger.Error(err, "Failed to get Group members for Group", "Group", group.GetDisplayName(), "Provider", a.Name)
-			return nil, err
-		}
+	}
 
-		for _, groupMember := range groupMembers {
-			ocpGroup.Users = append(ocpGroup.Users, groupMember)
-		}
+	// Pass 2: fetch group members concurrently, bounded to stay within Graph
+	// API throttling limits. Writes go to distinct slice indexes, so no locking
+	// is needed before errGroup.Wait().
+	membersList := make([][]string, len(pendingGroups))
 
-		ocpGroups = append(ocpGroups, ocpGroup)
+	var errGroup errgroup.Group
+	errGroup.SetLimit(azureMemberFetchConcurrency)
 
+	for i := range pendingGroups {
+		errGroup.Go(func() error {
+			groupMembers, err := a.listGroupMembers(pendingGroups[i].groupID)
+			if err != nil {
+				azureLogger.Error(err, "Failed to get Group members for Group", "Group", pendingGroups[i].ocpGroup.Name, "Provider", a.Name)
+				return err
+			}
+			membersList[i] = groupMembers
+			return nil
+		})
+	}
+
+	if err := errGroup.Wait(); err != nil {
+		return nil, err
+	}
+
+	for i, pending := range pendingGroups {
+		pending.ocpGroup.Users = membersList[i]
+		ocpGroups = append(ocpGroups, pending.ocpGroup)
 	}
 
 	return ocpGroups, nil
 
+}
+
+// dedupeGroups removes groups that appear more than once in the collection,
+// keeping the first occurrence. Groups without an ID are dropped.
+func dedupeGroups(groups []graph.Group) []graph.Group {
+	seen := map[string]bool{}
+	deduped := make([]graph.Group, 0, len(groups))
+
+	for _, group := range groups {
+		id := group.GetId()
+		if id == nil || seen[*id] {
+			continue
+		}
+		seen[*id] = true
+		deduped = append(deduped, group)
+	}
+
+	return deduped
 }
 
 func (a *AzureSyncer) GetProviderName() string {
@@ -536,7 +591,7 @@ func (a *AzureSyncer) listGroupMembers(groupID *string) ([]string, error) {
 
 	transitiveMembersConfiguration := msgroups.ItemTransitiveMembersGraphUserRequestBuilderGetRequestConfiguration{
 		QueryParameters: &queryParameters,
-		Headers:         headers,
+		Headers:         a.RequestHeaders,
 	}
 
 	memberRequest, err := a.Client.Groups().ByGroupId(*groupID).TransitiveMembers().GraphUser().Get(a.Context, &transitiveMembersConfiguration)
@@ -556,7 +611,7 @@ func (a *AzureSyncer) listGroupMembers(groupID *string) ([]string, error) {
 		nextPageUrl := memberRequest.GetOdataNextLink()
 		if nextPageUrl != nil {
 			transitiveMembersConfiguration := msgroups.ItemTransitiveMembersGraphUserRequestBuilderGetRequestConfiguration{
-				Headers: headers,
+				Headers: a.RequestHeaders,
 			}
 
 			memberRequest, err = msgroups.NewItemTransitiveMembersGraphUserRequestBuilder(*nextPageUrl, a.Client.GetAdapter()).Get(context.Background(), &transitiveMembersConfiguration)
